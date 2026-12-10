@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Showroom</title>
+<meta name="description" content="A 3D showroom: pick a display and the whole room rearranges around it.">
+
+<!--
+  3D SHOWROOM  (full-screen)
+  ------------------------------------------------------------------
+  The showroom fills the whole window. Everything for the animation is in
+  the SHOWROOM and CASES blocks in the script at the bottom of this file.
+
+  ASSETS  (folder /assets, same folder as this file)
+  - showroom-bg.webp : the empty showroom (the fixed camera view) plus a margin of real room on the left, right and bottom.
+    Made from incoming/showroom-bg-original.webp by tools/extend_bg.py; SHOWROOM.plate.pad must match what it prints.
+  - rail / dummy1 / dummy2 / dummy3 .webp : transparent layers, each one
+    includes its own platform. Swap them for your final layers; keep the
+    framing of the plate and update sprite w / h / ax / ay if you re-crop.
+
+  THE RAIL (products on it)
+  - Drop front / back / side photos in incoming/<product>/ and run  python tools/build_rail.py.
+    It writes assets/rail/<product>/ (atlas.webp = 30 frames profile -> front, profile / front / back .webp,
+    manifest.json), rebuilds rail.webp and assets/rail/products.js. The page follows that list: hangers, sway,
+    per-jacket hover turn, viewer, and the caption under the rail in "The range".
+  - Each jacket has its own controller (createGarmentRack): hover turns it from profile to front on springs, its
+    neighbours give way, it grows a little about its hanger. Tuning lives in RAIL_MOTION.
+  - manifest "source" says whether a jacket's frames are "generated-frames" or the "procedural-fallback".
+
+  DEV
+  - window.showroom.select("dummy2", "3.5") plays arrangement 3.5 directly.
+-->
+
+<style>
+  :root{
+    --ink:#111;
+    --ease:cubic-bezier(.22,.8,.2,1);
+    --font:"Helvetica Neue",Helvetica,Arial,system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:var(--font);color:var(--ink);background:#b4a696;-webkit-font-smoothing:antialiased;overflow-x:clip}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:2px}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* ---------- full-screen stage ---------- */
+  .shell{height:100vh;height:100svh;min-height:520px}
+  main{height:100%}
+  .stage{position:relative;height:100%;overflow:hidden;container-type:inline-size;
+    background:linear-gradient(180deg,#837360 0%,#837360 26%,#b4a696 74%,#b4a696 100%)}
+  .track{position:absolute;inset:0;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+
+  /* ---------- showroom (fixed camera, objects move in 3D) ---------- */
+  .world{position:absolute;left:0;top:0;transform-origin:0 0}
+  /* the picture is drawn sharp, edge to edge: no fade, no blur. Its box (set in script) is the plate plus its margin. */
+  .world .bg{position:absolute;display:block;user-select:none;pointer-events:none}
+  /* only when the window is too tall and narrow for the picture to fill it (a phone held upright) is the picture's edge softened into the stage colour */
+  .track.soft .world .bg{
+    -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 7%,#000 93%,transparent 100%),linear-gradient(to right,transparent 0,#000 4%,#000 96%,transparent 100%);
+    -webkit-mask-composite:source-in;mask-image:linear-gradient(to bottom,transparent 0,#000 7%,#000 93%,transparent 100%),linear-gradient(to right,transparent 0,#000 4%,#000 96%,transparent 100%);mask-composite:intersect}
+  .obj{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;will-change:transform;outline:none}
+  .obj > *{position:absolute;display:block;pointer-events:none}
+  .obj .spr{max-width:none;user-select:none;-webkit-user-drag:none}
+  .obj .shadow{border-radius:50%;background:radial-gradient(closest-side,rgba(52,36,20,.34),rgba(52,36,20,0))}
+  .obj .spot{border-radius:50%;background:radial-gradient(closest-side,rgba(255,246,226,.62),rgba(255,246,226,0));mix-blend-mode:soft-light;opacity:0}
+  .obj .ring{border-radius:50%;border:2px solid rgba(150,230,255,.95);opacity:0;
+    box-shadow:0 0 14px 2px rgba(90,200,255,.65),inset 0 0 12px 1px rgba(110,215,255,.45)}
+  .obj .cloth{max-width:none}
+
+  .ctl{width:30px;height:20px;display:grid;place-items:center;transition:transform .25s var(--ease)}
+  .ctl svg{width:24px;height:16px}
+  .ctl.prev:hover{transform:translateX(-3px)}
+  .ctl.next:hover{transform:translateX(3px)}
+
+  /* ---------- hero additions: page now scrolls, plus a cue to the next section ---------- */
+  html{scroll-behavior:smooth}
+
+  /* ---------- section 2: the range (scroll-driven 3D fly-through) ---------- */
+  .range{position:relative;height:520svh;background:#b4a696}
+  .range .sticky{position:sticky;top:0;height:100svh;min-height:520px;overflow:hidden;--base:70%;--hz:38%;
+    background:linear-gradient(180deg,#b4a696 0,#cabdae var(--hz),#c1b3a2 var(--hz),#b9aa98 100%)}
+  .camera{position:absolute;inset:0;perspective:900px;perspective-origin:50% var(--hz)}
+  .rig{position:absolute;inset:0;transform-style:preserve-3d}
+  .scene{position:absolute;left:50%;top:var(--base);width:0;height:0;transform-style:preserve-3d;will-change:transform}
+  .floor{position:absolute;left:-2600px;top:0;width:5200px;height:6500px;transform-origin:50% 0;
+    transform:translate3d(0,2px,1700px) rotateX(-90deg);
+    background:
+      linear-gradient(90deg,transparent calc(50% - 5px),#a8262c calc(50% - 5px),#a8262c calc(50% + 5px),transparent calc(50% + 5px)),
+      repeating-linear-gradient(180deg,rgba(72,52,32,.2) 0 3px,transparent 3px 275px),
+      repeating-linear-gradient(90deg,rgba(72,52,32,.12) 0 3px,transparent 3px 520px),#c6b9a8;
+    -webkit-mask-image:linear-gradient(180deg,#000 0,#000 50%,transparent 100%);mask-image:linear-gradient(180deg,#000 0,#000 50%,transparent 100%)}
+  .item{position:absolute;left:0;bottom:0;margin:0}
+  .item img{display:block;height:var(--h);width:auto;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+  .item figcaption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .hud{position:absolute;left:clamp(20px,5vw,72px);bottom:clamp(76px,13vh,120px);width:min(380px,calc(100% - 40px));height:230px;pointer-events:none}
+  .hud article{position:absolute;left:0;bottom:0;opacity:0;transform:translateY(14px);transition:opacity .5s var(--ease),transform .7s var(--ease)}
+  .hud article.on{opacity:1;transform:none}
+  .hud h3{font-weight:300;font-size:clamp(34px,4.6vw,64px);line-height:1;letter-spacing:-.035em}
+  .hud p{margin-top:14px;max-width:30ch;font-size:15px;line-height:1.5;color:#2b241c}
+  .enquire{position:absolute;right:clamp(20px,5vw,72px);bottom:22px;z-index:30;padding:8px 0;font-size:14px;color:var(--ink);
+    text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+  @media (max-width:880px){
+    .range .sticky{--base:66%}
+    .item img{height:calc(var(--h) * .78)}
+    .enquire{top:18px;bottom:auto}
+    .hud{bottom:78px}
+  }
+  /* reduced motion: no flight, the products simply sit in a row with their captions */
+  .range.flat{height:auto}
+  .range.flat .sticky{position:static;height:auto;min-height:0;overflow:visible;padding:96px 24px 120px}
+  .range.flat .camera,.range.flat .rig{position:static;perspective:none;transform:none;display:contents}
+  .range.flat .scene{position:static;width:auto;height:auto;transform:none;display:flex;flex-wrap:wrap;gap:48px;justify-content:center;align-items:flex-end}
+  .range.flat .floor,.range.flat .hud,.range.flat .controls{display:none}
+  .range.flat .item{position:static}
+  .range.flat .item img{height:calc(var(--h) * .8)}
+  .range.flat .item figcaption{position:static;width:auto;height:auto;clip:auto;overflow:visible;white-space:normal;margin-top:14px;text-align:center}
+  .range.flat .item h3{font-weight:300;font-size:28px;letter-spacing:-.03em}
+  .range.flat .item p{margin-top:6px;font-size:15px}
+  .range.flat .enquire{position:static;display:block;text-align:center;margin-top:48px}
+
+  /* ---------- rail viewer: a jacket on the front rail, seen from front / back / side ---------- */
+  .rv-hint{position:absolute;left:24px;bottom:22px;z-index:30;height:20px;display:flex;align-items:center;font-size:13px;color:var(--ink);pointer-events:none}
+  .rv-hint[hidden],.rv[hidden]{display:none}
+  .rv{position:absolute;z-index:40;right:clamp(16px,3.5vw,56px);top:50%;transform:translateY(-50%);width:min(340px,calc(100% - 32px));
+    padding:20px 22px 14px;display:grid;gap:12px;background:rgba(240,234,224,.93);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  .rv-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+  .rv-name{font-weight:300;font-size:26px;line-height:1.05;letter-spacing:-.03em}
+  .rv-text{font-size:14px;line-height:1.45;color:#2b241c;min-height:2.9em}
+  .rv-close,.rv-views button{font-size:14px;padding:6px 0}
+  .rv-close{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+  .rv-pic{position:relative;height:min(46svh,420px);background:#e4dccd;overflow:hidden}
+  .rv-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 12px 12px rgba(52,36,20,.22));transition:opacity .22s var(--ease)}
+  .rv-pic img.is-loading{opacity:0}
+  .rv-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .rv-views{display:flex;gap:18px}
+  .rv-views button{border-bottom:1px solid transparent}
+  .rv-views button[aria-selected="true"]{border-bottom-color:var(--ink)}
+  .rv-arrows{display:flex;gap:4px}
+  @media (max-width:880px){
+    .rv-hint{left:0;right:0;bottom:54px;justify-content:center}
+    .rv{top:auto;bottom:60px;left:12px;right:12px;width:auto;transform:none;padding:16px 16px 10px;gap:10px}
+    .rv-pic{height:min(34svh,300px)}
+    .rv-name{font-size:22px}
+  }
+  @media (prefers-reduced-motion:reduce){ .rv-pic img{transition:none} }
+</style>
+</head>
+
+<body>
+<div class="shell" id="shell">
+  <main>
+    <section class="stage" id="stage" aria-label="3D showroom">
+      <h1 class="sr-only">Showroom</h1>
+      <div class="track" id="track"></div>
+
+      <p class="sr-only" id="live" aria-live="polite"></p>
+    </section>
+  </main>
+</div>
+
+<script src="assets/rail/products.js"></script>
+<script>
+/* =====================================================================
+   SHOWROOM — assets, camera, slots and the 24 arrangements
+   All numbers are in the reference frame of the background plate
+   (845 x 395 px). Replace the files in /assets with your own layers
+   that keep the same framing and the sprite boxes below stay valid.
+   ===================================================================== */
+/* The products on the rail come from assets/rail/products.js (written by tools/build_rail.py): where each hanger sits,
+   their names, photos and 30-frame turns. Without that file the rail shows as an empty frame. */
+const RAIL = window.RAIL_PRODUCTS || null;
+const RAIL_SWAY = RAIL ? RAIL.sway : { hooks: [], rod: [57, 120, .0538], x0: 0, x1: 440, bottom: 300 };
+/* how the jackets move: k = spring stiffness, zeta = damping (1 = no overshoot), push = how far a jacket of the same
+   number of places away gives way (px of rail layer), prominence = size when selected (about its hanger) */
+const RAIL_MOTION = { turn: { k: 55, zeta: 1 }, spread: { k: 60, zeta: .8 }, push: [0, 40, 18, 6, 2], prominence: 1, shadow: .3 };
+const RAIL_LIVE = document.createElement("canvas");       // the jackets as drawn right now; the sway rig reads its cloth from here
+if (RAIL) { RAIL_LIVE.width = RAIL.layer.w; RAIL_LIVE.height = RAIL.layer.h; }
+const RAIL_RACK = RAIL ? createGarmentRack(RAIL, RAIL_LIVE, RAIL_MOTION) : null;
+
+const SHOWROOM = {
+  plate: { src: "assets/showroom-bg.webp", w: 845, h: 395,
+    /* The picture file is the plate PLUS a margin of real, sharp room (made by tools/extend_bg.py, which prints this line).
+       Everything below is measured on the plate; the margin only gives the picture room to fill the window - the front
+       display stands lower than the plate's last row, and wide windows are wider than the plate. */
+    pad: { l: 20, r: 20, t: 0, b: 38 },
+    core: 700 },     // plate units that must always stay in view across the window (the displays), centred on the plate
+
+  /* Fixed pin-hole camera. It is never moved, zoomed or rotated. */
+  camera: { f: 700, cx: 422.5, hy: 100, fh: 1124 },    // fh = focal length x camera height
+
+  /* Where each sprite was PHOTOGRAPHED on the plate (platform centre, px). Only used to work out each sprite's
+     natural size, so leave these alone when you tweak the layout below. */
+  nativeScreen: { F: [421, 381], A: [215.5, 337.5], B: [555.5, 325], C: [695.7, 355] },
+
+  /* Where each zone sits on the floor of the plate NOW (platform centre, px). They are converted to real
+     X / Z floor coordinates at start-up. F is pushed clearly toward the camera (lower + bigger) and A / B / C
+     are eased back (higher + smaller) so the front display is the prominent one, like a showroom hero piece.
+     To push F further forward raise its y; to ease the others back lower their y. */
+  slotScreen: { F: [421, 402], A: [215.5, 312], B: [555.5, 299], C: [695.7, 329] },
+
+  /* The four objects. sprite: file + size + floor anchor (px, at native scale).
+     home: the zone the sprite was photographed in (sets its natural size).
+     foot: floor footprint used for the collision check (metres) and the ring (px). */
+  objects: [
+    { id: "rail",   name: "Display Rail", home: "A", foot: { r: .78, rx: 108 },
+      shiftF: -40,    /* px (plate units): when the rail is in front it sits this far left, so the display behind it stays visible */
+      /* posture: the sprite was shot at an angle from zone A. Each entry in `poses` is one zone where the rail must look
+         like the showroom poster: within `reach` px (plate units) of that zone it is blended from the native view to that
+         entry's 3x3 homography `h` (row-major, sprite px around the floor anchor). Every other zone keeps the native look.
+         Add another { zone, reach, h } entry to give the rail a posture in one more zone. */
+      poses: [
+        { zone: "B", reach: 120,    /* frontal poster view */
+          h: [0.92479, 0, -2.440697, 0.147697, 0.882272, -12.504022, -0.000983836, 0, 1] },
+        { zone: "F", reach: 160,    /* frontal view from the reference picture (rail at the centre-front spot) */
+          h: [0.92479, 0, -2.440697, 0.147697, 0.882272, -12.504022, -0.000983836, 0, 1] },
+        { zone: "C", reach: 120,    /* view from the reference picture (rail at the right-hand spot) */
+          h: [0.837785, -0.0323327, -3.60786, 0.298381, 0.973625, -10.1414, -0.00186775, -5.2129e-05, 1] },
+      ],
+      /* sway: the sprite is split into a still frame and the hanging garments. Garments swing from the rod like pendulums.
+         hooks = x of each hanger (file px), rod = [y, x, slope] of the line they hang from, scale = file px per sprite px */
+      sway: { frame: "assets/rail-frame.webp", live: RAIL_LIVE, driver: RAIL_RACK, scale: 2, ...RAIL_SWAY },
+      hit: RAIL_RACK ? (lx, ly) => RAIL_RACK.hit(lx, ly) : null,           // hover / click follow the frame and the jackets as drawn now
+      sprite: { src: "assets/rail.webp",   w: 220.0, h: 266.0, ax: 109.5, ay: 244.5 } },
+    { id: "dummy1", name: "Track Set",    home: "F", foot: { r: .39, rx: 67 },
+      sprite: { src: "assets/dummy1.webp", w: 162.5, h: 315.0, ax: 81.8, ay: 300.3 } },
+    { id: "dummy2", name: "Hooded Jacket",home: "B", foot: { r: .34, rx: 42 },
+      sprite: { src: "assets/dummy2.webp", w: 88.0, h: 219.0, ax: 43.5, ay: 208.5 } },
+    { id: "dummy3", name: "Base Layer",   home: "C", foot: { r: .34, rx: 55 },
+      sprite: { src: "assets/dummy3.webp", w: 114.5, h: 294.0, ax: 57.2, ay: 280.5 } },
+  ],
+
+  /* Opening arrangement = the original showroom image (Case 2.1). */
+  start: { F: "dummy1", A: "rail", B: "dummy2", C: "dummy3" },
+
+  /* Timing (ms) — Rule 4 of the spec. */
+  timing: { selected: 1100, supporting: 1300, supportDelay: 150, settle: 250, light: 800 },
+
+  /* "cycle"   : each click on an object plays its next possibility (x.1 -> x.6 -> x.1 ...)
+     "nearest" : always the possibility that needs the least movement */
+  arrangement: "cycle",
+};
+
+/* THE 24 ARRANGEMENTS — data only. Each entry is [A, B, C] for the possibility
+   number (index 0 = x.1 ... index 5 = x.6) of the selected object, which sits at F. */
+const CASES = {
+  rail:   [["dummy1","dummy2","dummy3"],["dummy1","dummy3","dummy2"],["dummy2","dummy1","dummy3"],
+           ["dummy2","dummy3","dummy1"],["dummy3","dummy1","dummy2"],["dummy3","dummy2","dummy1"]],
+  dummy1: [["rail","dummy2","dummy3"],["rail","dummy3","dummy2"],["dummy2","rail","dummy3"],
+           ["dummy2","dummy3","rail"],["dummy3","rail","dummy2"],["dummy3","dummy2","rail"]],
+  dummy2: [["rail","dummy1","dummy3"],["rail","dummy3","dummy1"],["dummy1","rail","dummy3"],
+           ["dummy1","dummy3","rail"],["dummy3","rail","dummy1"],["dummy3","dummy1","rail"]],
+  dummy3: [["rail","dummy1","dummy2"],["rail","dummy2","dummy1"],["dummy1","rail","dummy2"],
+           ["dummy1","dummy2","rail"],["dummy2","rail","dummy1"],["dummy2","dummy1","rail"]],
+};
+
+/* =====================================================================
+   SHOWROOM ENGINE
+   Object Manager · Position Manager · Case Manager · Animation Manager
+   Collision Manager · Interaction Manager · Camera Manager (locked)
+   ===================================================================== */
+function createShowroom(host, hooks){
+  const S = SHOWROOM, P = S.plate, cam = S.camera, T = S.timing;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tScale = reduce ? 0.001 : 1;
+  const ease = u => u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3) / 2;      // easeInOutCubic
+  const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+
+  /* ---- Camera Manager: one fixed projection, nothing here is ever animated ---- */
+  const proj   = (X, Y, Z) => ({ x: cam.cx + cam.f * X / Z, y: cam.hy + (cam.fh - cam.f * Y) / Z });
+  const unproj = (sx, sy) => { const Z = cam.fh / (sy - cam.hy); return { X: (sx - cam.cx) * Z / cam.f, Z }; };
+
+  /* ---- Position Manager: F, A, B, C as real X / Z floor coordinates ---- */
+  const slots = {}, nativeZ = {};
+  for (const k in S.slotScreen) slots[k] = unproj(S.slotScreen[k][0], S.slotScreen[k][1]);
+  for (const k in (S.nativeScreen || S.slotScreen)) nativeZ[k] = unproj((S.nativeScreen || S.slotScreen)[k][0], (S.nativeScreen || S.slotScreen)[k][1]).Z;
+
+  /* ---- scene ---- */
+  const world = mk("div", "world");
+  world.style.width = P.w + "px"; world.style.height = P.h + "px";
+  const pd = { l: 0, r: 0, t: 0, b: 0, ...(P.pad || {}) }, PW = P.w + pd.l + pd.r, PH = P.h + pd.t + pd.b;      // plate + margin
+  const bg = mk("img", "bg"); bg.src = P.src; bg.alt = ""; bg.draggable = false; bg.setAttribute("aria-hidden", "true");
+  Object.assign(bg.style, { left: -pd.l + "px", top: -pd.t + "px", width: PW + "px", height: PH + "px" });
+  world.appendChild(bg); host.appendChild(world);
+
+  /* ---- Cloth rig: garments hang from the rod and swing like pendulums; the frame never moves ---- */
+  function makeSway(o, d, img){
+    const c = o.sway; if (!c || reduce) return null;
+    const sp = o.sprite, sc = c.scale, H = c.hooks, N = H.length, R = c.rod;
+    const cv = mk("canvas", "cloth"), g = cv.getContext("2d"), fr = new Image(), cl = c.live || new Image(); let n = 0;
+    cv.width = sp.w * sc; cv.height = sp.h * sc;
+    cv.style.cssText = `width:${sp.w}px;height:${sp.h}px;left:${-sp.ax}px;top:${-sp.ay}px;display:none`;
+    d.appendChild(cv);
+    const K = [.0105, .0125, .0115, .0135, .011], D = [.984, .982, .986, .981, .985];   // each garment swings at its own pace
+    const at = (x, arr) => { if (x <= H[0]) return arr[0]; if (x >= H[N-1]) return arr[N-1];
+      let j = 0; while (x > H[j+1]) j++; const u = (x - H[j]) / (H[j+1] - H[j]); return arr[j] + (arr[j+1] - arr[j]) * u * u * (3 - 2 * u); };
+    const rig = { ready: false, px: null, hov: -1, breeze: 0, a: Array(N).fill(0), v: Array(N).fill(0), s: Array(N).fill(0),
+      aim(lx, ly){                                                  // pointer over a garment: neighbours part, that one swings away
+        if (this.driver) return this.driver.aim(lx, ly, this);       // per-garment controllers do their own hover (and the parting)
+        const X = lx * sc, Y = ly * sc; let h = -1;
+        if (lx >= 0 && Y > 70 && Y < 330) { h = 0; for (let j = 1; j < N; j++) if (Math.abs(X - H[j]) < Math.abs(X - H[h])) h = j; }
+        if (h >= 0 && h !== this.hov) this.v[h] += X < H[h] ? -.45 : .45;
+        this.hov = h; },
+      update(f, t, vel, front){                                     // f = frames (60/s), vel = sideways speed of the rail, front = 1 at the front spot
+        this.breeze += (front - this.breeze) * (1 - Math.exp(-f / 40));
+        const gust = .6 + .4 * Math.sin(t * .35); let live = this.breeze > .01;
+        if (this.driver && this.driver.step(f, front)) live = true;  // garments turn / give way; moves the hangers the sway turns about
+        for (let j = 0; j < N; j++) {
+          const bz = this.breeze * gust * (.9 * Math.sin(t * 1.25 + j * .8) + .5 * Math.sin(t * 2.1 + j * 1.7));   // breeze travels along the rail
+          this.v[j] += (Math.max(-5, Math.min(5, vel * 1.1)) + bz - this.a[j]) * K[j] * f;
+          this.v[j] *= Math.pow(D[j], f); this.a[j] += this.v[j] * f;
+          const dj = this.hov < 0 ? 0 : j - this.hov, ot = dj ? Math.sign(dj) * [0, 14, 7, 3, 0][Math.min(Math.abs(dj), 4)] : 0;
+          this.s[j] += (ot - this.s[j]) * (1 - Math.exp(-f / 6));
+          if (Math.abs(this.a[j]) > .02 || Math.abs(this.v[j]) > .004 || Math.abs(ot - this.s[j]) > .05) live = true;
+        }
+        return live; },
+      sync(im){ cv.style.transform = im.style.transform; cv.style.transformOrigin = im.style.transformOrigin; cv.style.filter = im.style.filter; this.draw(); },
+      draw(){
+        if (!this.ready) return;
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(fr, 0, 0);
+        if (this.a.every(v => Math.abs(v) < .01) && this.s.every(v => Math.abs(v) < .05)) { g.drawImage(cl, 0, 0); return; }
+        for (let x = c.x0; x < c.x1; x += 2) {                      // thin strips, each turned about its spot on the rod
+          const py = R[0] + R[2] * (x - R[1]);
+          g.setTransform(1, 0, 0, 1, x + at(x, this.s), py); g.rotate(at(x, this.a) * Math.PI / 180);
+          g.drawImage(cl, x, 0, 3, c.bottom, 0, -py, 3, c.bottom);
+        }
+        g.setTransform(1, 0, 0, 1, 0, 0); } };
+    const ok = () => { if (++n === 2) { rig.ready = true; cv.style.display = "block"; img.style.opacity = 0; rig.sync(img); } };
+    fr.onload = ok;                                                  // ready once the frame and the garments are both in
+    if (c.driver) { rig.driver = c.driver; c.driver.attach({ kick, ready: ok, frame: fr }); }
+    else if (c.cloth) { cl.onload = ok; cl.src = c.cloth; } else ok();
+    fr.src = c.frame;
+    return rig;
+  }
+
+  /* ---- Object Manager ---- */
+  const objs = S.objects.map(o => {
+    const sp = o.sprite, r = o.foot.rx;
+    const d = mk("div", "obj");
+    d.tabIndex = 0; d.setAttribute("role", "button"); d.setAttribute("aria-label", "Show " + o.name);
+    const shadow = mk("i", "shadow"), spot = mk("i", "spot"), ring = mk("i", "ring"), img = mk("img", "spr");
+    Object.assign(shadow.style, { width: r*2.4+"px", height: r*.62+"px", left: -r*1.2+"px", top: -r*.31+"px" });
+    Object.assign(spot.style,   { width: r*4.6+"px", height: r*1.5+"px", left: -r*2.3+"px", top: -r*.75+"px" });
+    Object.assign(ring.style,   { width: r*2.7+"px", height: r*.72+"px", left: -r*1.35+"px", top: -r*.36+"px" });
+    img.src = sp.src; img.alt = o.name; img.draggable = false;
+    Object.assign(img.style, { width: sp.w+"px", height: sp.h+"px", left: -sp.ax+"px", top: -sp.ay+"px" });
+    d.append(shadow, spot, ring, img);
+    world.appendChild(d);
+    return { id: o.id, o, d, img, ring, spot, X: 0, Y: 0, Z: 0, zNative: nativeZ[o.home],
+             glow: 0, lit: 0, hover: false, pulse: 0, tw: null, alpha: null, sw: makeSway(o, d, img) };
+  });
+  const byId = Object.fromEntries(objs.map(s => [s.id, s]));
+
+  /* where object `st` stands when it occupies zone z (a few objects carry a small sideways offset in the front zone) */
+  const slotAt = (st, z) => {
+    const s = slots[z], dx = (z === "F" && st.o.shiftF) ? st.o.shiftF * s.Z / cam.f : 0;      // px -> metres at the zone's depth
+    return { X: s.X + dx, Z: s.Z };
+  };
+
+  /* rail posture: native sprite (identity) -> poster pose, blended by how close the object is to its pose zone */
+  const invert3 = m => { const [a,b,c,d,e,f,g,h,i] = m, A = e*i - f*h, B = f*g - d*i, C = d*h - e*g, det = a*A + b*B + c*C;
+    return [A, c*h - b*i, b*f - c*e, B, a*i - c*g, c*d - a*f, C, b*g - a*h, a*e - b*d].map(v => v / det); };
+  const poseOf = st => {
+    const list = st.o.poses; if (!list) return null;
+    const p = proj(st.X, st.Y, st.Z);
+    const ws = list.map(ps => {                                                   // how strongly each pose zone claims the object (0..1, smoothstep)
+      const sa = slotAt(st, ps.zone), z = proj(sa.X, 0, sa.Z);                    // where this object stands when it is in that zone
+      const t = 1 - Math.hypot(p.x - z.x, p.y - z.y) / ps.reach; if (t <= 0) return 0;
+      return t >= 1 ? 1 : t * t * (3 - 2 * t);
+    });
+    const sum = ws.reduce((a, b) => a + b, 0); if (sum <= 0) return null;
+    const k = sum > 1 ? 1 / sum : 1;                                              // two zones never add up to more than one full pose
+    const I = [1,0,0,0,1,0,0,0,1], m = I.slice();
+    list.forEach((ps, j) => { const w = ws[j] * k; if (w) for (let i = 0; i < 9; i++) m[i] += w * (ps.h[i] - I[i]); });
+    return m;
+  };
+
+  let arr = { ...S.start };
+  const place = () => { for (const z of ["F","A","B","C"]) { const st = byId[arr[z]], s = slotAt(st, z); st.X = s.X; st.Z = s.Z; st.Y = 0; } };
+  place();
+  const counters = { rail: 0, dummy1: 1, dummy2: 0, dummy3: 0 };       // dummy1 already played 2.1
+  let selected = arr.F, hoverId = null, raf = 0, last = 0;
+
+  /* ---- Case Manager ---- */
+  function chooseArrangement(id, caseId){
+    let idx;
+    if (caseId) idx = Math.max(0, Math.min(5, (parseInt(String(caseId).split(".")[1], 10) || 1) - 1));
+    else if (S.arrangement === "nearest") {
+      let best = 1e9;
+      CASES[id].forEach((abc, i) => {
+        const a = { F: id, A: abc[0], B: abc[1], C: abc[2] };
+        let c = 0; for (const z in a) { const st = byId[a[z]], s = slotAt(st, z); c += (st.X - s.X) ** 2 + (st.Z - s.Z) ** 2; }
+        if (c < best - 1e-9) { best = c; idx = i; }
+      });
+    } else { idx = counters[id] % 6; counters[id]++; }
+    const abc = CASES[id][idx];
+    return { arrangement: { F: id, A: abc[0], B: abc[1], C: abc[2] }, label: (id === "rail" ? 1 : +id.slice(5) + 1) + "." + (idx + 1) };
+  }
+
+  /* ---- Collision Manager: sampled clearance check on every candidate path ---- */
+  const at = (pl, ms) => {
+    let u = (ms - pl.delay) / pl.dur; u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const e = ease(u), a = 1 - e;
+    return { X: a*a*pl.x0 + 2*a*e*pl.cx + e*e*pl.x1, Z: a*a*pl.z0 + 2*a*e*pl.cz + e*e*pl.z1 };
+  };
+  function plan(target, selId){
+    const jobs = objs.map(st => {
+      const z = Object.keys(target).find(k => target[k] === st.id), s = slotAt(st, z);
+      return { st, x0: st.X, z0: st.Z, x1: s.X, z1: s.Z, len: Math.hypot(s.X - st.X, s.Z - st.Z) };
+    }).sort((a, b) => (b.st.id === selId) - (a.st.id === selId) || b.len - a.len);
+    const done = [];
+    jobs.forEach((j, n) => {
+      const isSel = j.st.id === selId, dur = (isSel ? T.selected : T.supporting) * tScale;
+      const base = isSel ? 0 : T.supportDelay * tScale + n * 40 * tScale;
+      const dx = j.x1 - j.x0, dz = j.z1 - j.z0, L = j.len || 1, px = -dz / L, pz = dx / L;
+      const offs = j.len < .01 ? [0] : [0, .9, -.9, 1.7, -1.7], dls = isSel ? [0] : [0, 160, 320];
+      let best = null;
+      for (const m of offs) for (const dl of dls) {
+        const pl = { st: j.st, x0: j.x0, z0: j.z0, x1: j.x1, z1: j.z1, dur, delay: base + dl * tScale,
+                     cx: (j.x0 + j.x1) / 2 + px * m, cz: Math.max(3.1, Math.min(7, (j.z0 + j.z1) / 2 + pz * m)) };
+        let cost = .35 * Math.abs(m) + dl * .0015;
+        for (const q of done) {
+          const end = Math.max(pl.delay + pl.dur, q.delay + q.dur), need = pl.st.o.foot.r + q.st.o.foot.r + .08;
+          for (let i = 0; i <= 40; i++) {
+            const ms = end * i / 40, a = at(pl, ms), b = at(q, ms), c = Math.hypot(a.X - b.X, a.Z - b.Z) - need;
+            if (c < 0) cost += 60 * -c;
+          }
+        }
+        for (let i = 0; i <= 12; i++) { const a = at(pl, (pl.delay + pl.dur) * i / 12); if (a.Z < 3.1 || a.Z > 7 || Math.abs(a.X) > 3.4) cost += 50; }
+        if (!best || cost < best.cost) best = { cost, pl };
+      }
+      done.push(best.pl);
+    });
+    return done;
+  }
+
+  /* ---- Animation Manager: one loop, tweens always start from the LIVE transform ---- */
+  function select(id, caseId, instant){
+    const st = byId[id]; if (!st) return null;
+    if (arr.F === id && !caseId) { selected = id; kick(); return null; }
+    const { arrangement, label } = chooseArrangement(id, caseId);
+    arr = arrangement; selected = id;
+    if (instant) { place(); render(performance.now()); kick(); return label; }
+    const now = performance.now();
+    plan(arr, id).forEach(pl => { pl.st.tw = { ...pl, t0: now, settle: T.settle * tScale }; });
+    kick(); return label;
+  }
+  function frame(now){
+    const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+    let busy = false;
+    for (const st of objs) {
+      let moving = false;
+      const tw = st.tw;
+      if (tw) {
+        const ms = now - tw.t0, p = at(tw, ms);
+        st.X = p.X; st.Z = p.Z;
+        const u = (ms - tw.delay) / tw.dur;
+        moving = u > 0 && u < 1;
+        if (u >= 1) {
+          const s = tw.settle ? (ms - tw.delay - tw.dur) / tw.settle : 1;
+          if (s >= 1) { st.tw = null; st.pulse = 0; } else { st.pulse = .014 * Math.sin(Math.PI * s); busy = true; }
+        } else busy = true;
+      }
+      if (st.sw) {                                                  // the rail's garments follow its sideways speed, and float in a breeze at the front
+        const px = proj(st.X, st.Y, st.Z).x, vel = st.sw.px == null ? 0 : (px - st.sw.px) / (dt * 60); st.sw.px = px;
+        if (st.sw.update(dt * 60, now / 1000, vel, st.id === arr.F ? 1 : 0)) busy = true;
+      }
+      const sel = st.id === selected;
+      const gT = moving ? 1 : sel ? .55 : st.hover ? .42 : 0, lT = sel ? 1 : 0;
+      const k = 1 - Math.exp(-dt / (T.light * tScale / 3 || .001));
+      st.glow += (gT - st.glow) * k; st.lit += (lT - st.lit) * k;
+      if (Math.abs(gT - st.glow) > .01 || Math.abs(lT - st.lit) > .01) busy = true;
+    }
+    render(now);
+    raf = busy ? requestAnimationFrame(frame) : 0;
+  }
+  function render(){
+    for (const st of objs) {
+      const p = proj(st.X, st.Y, st.Z), s = (st.zNative / st.Z) * (1 + st.pulse);
+      st.d.style.transform = `translate3d(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px,0) scale(${s.toFixed(4)})`;
+      st.d.style.zIndex = Math.round((10 - st.Z) * 100);
+      st.ring.style.opacity = st.glow.toFixed(3);
+      st.spot.style.opacity = (st.lit * .9).toFixed(3);
+      st.img.style.filter = `brightness(${(.955 + .075 * st.lit + .02 * st.glow).toFixed(3)})`;
+      const pm = poseOf(st);
+      if (pm) { st.img.style.transformOrigin = st.o.sprite.ax + "px " + st.o.sprite.ay + "px";
+                st.img.style.transform = `matrix3d(${pm[0]},${pm[3]},0,${pm[6]},${pm[1]},${pm[4]},0,${pm[7]},0,0,1,0,${pm[2]},${pm[5]},0,1)`; }
+      else if (st.img.style.transform) st.img.style.transform = "";
+      if (st.sw && st.sw.ready) st.sw.sync(st.img);
+      st.d.classList.toggle("is-selected", st.id === selected);
+    }
+  }
+  function kick(){ if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+
+  /* ---- fit the (fixed) view to the stage: pure CSS scale, camera is untouched ----
+     The picture (plate + margin) is scaled to COVER the window, so it is sharp to every edge. It is pinned to the bottom,
+     so the front display always has its floor under it; on a very wide window the extra height is trimmed from the
+     ceiling. When the window is so tall and narrow that covering it would push the displays out of view, the whole
+     plate is shown instead and the picture's edge is softened (class "soft"). */
+  function fit(){
+    const w = host.clientWidth, h = host.clientHeight;
+    const cover = Math.max(w / PW, h / PH), covers = cover * (P.core || 700) <= w + .5;
+    let k, tx, ty;
+    if (covers) { k = cover; tx = (w - PW * k) / 2 + pd.l * k; ty = h - (P.h + pd.b) * k; }
+    else { const keep = 100; k = Math.min(w / 740, (h - keep) / P.h); tx = (w - P.w * k) / 2; ty = (h - keep - P.h * k) / 2; }
+    host.classList.toggle("soft", !covers);
+    world.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`;
+    world._k = k; world._tx = tx; world._ty = ty;
+  }
+  new ResizeObserver(fit).observe(host); fit();
+
+  /* ---- Interaction Manager: hover previews, click activates, leaving never resets ---- */
+  let maskOK = true;
+  objs.forEach(st => { st.img.addEventListener("load", () => {
+    try { const c = document.createElement("canvas"); c.width = Math.ceil(st.o.sprite.w); c.height = Math.ceil(st.o.sprite.h);
+          const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(st.img, 0, 0, c.width, c.height);
+          g.getImageData(0, 0, 1, 1); st.alpha = { g, w: c.width, h: c.height }; } catch (e) { maskOK = false; } }); });
+  function pick(cx, cy){
+    const r = host.getBoundingClientRect(), wx = (cx - r.left - world._tx) / world._k, wy = (cy - r.top - world._ty) / world._k;
+    const order = objs.slice().sort((a, b) => a.Z - b.Z);                     // nearest first
+    for (const st of order) {
+      const sp = st.o.sprite, p = proj(st.X, st.Y, st.Z), s = st.zNative / st.Z;
+      let lx = (wx - p.x) / s + sp.ax, ly = (wy - p.y) / s + sp.ay;
+      const pm = poseOf(st);                                                    // undo the posture so hover / click follow what is drawn
+      if (pm) { const q = invert3(pm), u = lx - sp.ax, v = ly - sp.ay, w = q[6]*u + q[7]*v + q[8];
+                lx = (q[0]*u + q[1]*v + q[2]) / w + sp.ax; ly = (q[3]*u + q[4]*v + q[5]) / w + sp.ay; }
+      if (lx < 0 || ly < 0 || lx >= sp.w || ly >= sp.h) continue;
+      st.lx = lx; st.ly = ly;
+      if (st.o.hit) { const h = st.o.hit(lx, ly); if (h !== null) { if (h) return st; continue; } }   // an object can supply its own live hit test (the rail)
+      if (st.alpha && maskOK) { try { if (st.alpha.g.getImageData(lx | 0, ly | 0, 1, 1).data[3] > 28) return st; } catch (e) { maskOK = false; } }
+      else if (lx > sp.w * .08 && lx < sp.w * .92) return st;
+    }
+    return null;
+  }
+  const setHover = id => { if (id === hoverId) return; hoverId = id; objs.forEach(s => (s.hover = s.id === id)); host.style.cursor = id ? "pointer" : ""; kick(); };
+  /* hover-to-front: resting the pointer on a display brings it forward, same as a click. It waits for the move to finish and
+     for the pointer to travel a little from the last pick, so display swapping under a still pointer never chains. */
+  let lp = null, ht = 0, anchor = null;
+  const frontIntent = () => { if (ht) return; ht = setTimeout(() => { ht = 0; if (!lp) return;
+    const st = pick(lp.x, lp.y); if (!st || st.id === selected) return;
+    if (objs.some(o => o.tw)) return frontIntent();
+    if (anchor && Math.hypot(lp.x - anchor.x, lp.y - anchor.y) < 40) return;
+    anchor = { x: lp.x, y: lp.y }; hooks.onPick(st.id); }, 140); };
+  host.addEventListener("pointermove", e => { if (e.pointerType === "mouse") { const st = pick(e.clientX, e.clientY); setHover(st ? st.id : null);
+    objs.forEach(o => o.sw && o.sw.aim(o === st ? o.lx : -1, o === st ? o.ly : -1)); kick(); lp = { x: e.clientX, y: e.clientY }; if (!e.buttons) frontIntent(); } });
+  host.addEventListener("pointerleave", () => { lp = null; setHover(null); objs.forEach(o => o.sw && o.sw.aim(-1, -1)); kick(); });
+  host.addEventListener("click", e => {
+    if (Date.now() - (hooks.swipeAt ? hooks.swipeAt() : 0) < 400) return;
+    const st = pick(e.clientX, e.clientY); if (!st) return;
+    if (st.id !== selected) { anchor = { x: e.clientX, y: e.clientY }; hooks.onPick(st.id); }
+    else if (hooks.onHit) hooks.onHit(st, e);                                 // already in front: tell the page which spot of it was hit
+  });
+  objs.forEach(st => {
+    st.d.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hooks.onPick(st.id); } });
+    st.d.addEventListener("focus", () => setHover(st.id)); st.d.addEventListener("blur", () => setHover(null));
+  });
+
+  render(); kick();
+  return { select, arrangement: () => ({ ...arr }), slots, objects: byId };
+}
+
+/* =====================================================================
+   GARMENT RACK — one controller per jacket on the rail.
+   Each jacket owns a 30-frame turn (atlas.webp: frame 0 = strict profile, frame 29 = front). Hover turns that jacket
+   on a spring, the jackets next to it give way on springs of their own, and it grows a little about its hanger so
+   the hanger never moves. Leave and the same springs run back, so a turn can be reversed at any moment.
+   The jackets are drawn into `live`, which the sway rig reads as its cloth, so the existing breeze and swing are untouched.
+   ===================================================================== */
+function createGarmentRack(R, live, M){
+  const P = R.products, N = P.length, rod = R.sway.rod, drop = R.sway.hookDrop || 0, scale = R.layer.scale, HALF = .5;
+  const g = live.getContext("2d"), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rest = P.map(p => p.hook), hooks = R.sway.hooks;                        // hooks is the array the sway rig swings about: moved in place
+  const G = P.map(() => ({ p: 0, vp: 0, x: 0, vx: 0, tx: 0 }));                 // p: turn 0..1, x: how far it has given way, tx: where it is heading
+  const img = [], hc = [];
+  let hover = -1, pinned = -1, front = 0, ready = false, loaded = 0, dirty = true, api = null, frameCtx = null;
+
+  const spring = (o, key, vkey, target, k, z, dt) => { o[vkey] += (k * (target - o[key]) - 2 * z * Math.sqrt(k) * o[vkey]) * dt; o[key] += o[vkey] * dt; };
+  const hx = i => rest[i] + G[i].x, hy = x => rod[0] + rod[2] * (x - rod[1]) - drop;     // where jacket i hangs (hook apex), in rail-layer px
+  const size = i => 1 + (M.prominence - 1) * clamp(G[i].p, 0, 1);
+  const frameOf = i => Math.round(clamp(G[i].p, 0, 1) * (P[i].anim.frameCount - 1));
+  const order = () => P.map((_, i) => i).sort((a, b) => (G[a].p - G[b].p) || (b - a));     // back to front: more turned = nearer, ties: left in front
+
+  function draw(){
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, live.width, live.height);
+    if (!ready) return;
+    const FAR = 4000;                                                             // shadows are drawn by sliding the garment far off canvas
+    for (const i of order()) {
+      const a = P[i].anim, f = frameOf(i), k = size(i) / a.scale, x = hx(i);
+      const sx = (f % a.columns) * a.frameWidth, sy = Math.floor(f / a.columns) * a.frameHeight;
+      g.save(); g.translate(x, hy(x)); g.scale(k, k);
+      g.globalCompositeOperation = "source-atop";                                 // a jacket shades the ones behind it, never the room
+      g.shadowColor = `rgba(36,24,12,${M.shadow + .2 * clamp(G[i].p, 0, 1)})`; g.shadowBlur = 7; g.shadowOffsetX = FAR + 4; g.shadowOffsetY = 2;
+      g.drawImage(img[i], sx, sy, a.frameWidth, a.frameHeight, -a.pivot.x - FAR / k, -a.pivot.y, a.frameWidth, a.frameHeight);
+      g.shadowColor = "transparent"; g.globalCompositeOperation = "source-over";
+      g.drawImage(img[i], sx, sy, a.frameWidth, a.frameHeight, -a.pivot.x, -a.pivot.y, a.frameWidth, a.frameHeight);
+      g.restore();
+    }
+  }
+
+  /* before the frames are in (or when the sway is off for reduced motion): the nearest hanger, within the band the jackets hang in */
+  function nearest(X, Y){
+    if (Y < rod[0] || Y > R.sway.bottom || X < 40 || X > 400) return -1;
+    let b = -1; rest.forEach((h, i) => { if (Math.abs(X - h) < 36 && (b < 0 || Math.abs(X - h) < Math.abs(X - rest[b]))) b = i; });
+    return b;
+  }
+  /* which jacket is at (X, Y) in rail-layer px: the front-most whose current frame is opaque there */
+  function at(X, Y){
+    if (!ready) return nearest(X, Y);
+    const ord = order(); let best = -1, bestScore = 9;
+    for (let n = ord.length - 1; n >= 0; n--) {
+      const i = ord[n], a = P[i].anim, s = size(i) / a.scale, x = hx(i), y = hy(x);
+      const fx = a.pivot.x + (X - x) / s, fy = a.pivot.y + (Y - y) / s;
+      if (fx < 0 || fy < 0 || fx >= a.frameWidth || fy >= a.frameHeight) continue;
+      const f = frameOf(i);
+      if (hc[i]) {
+        const c = (f % a.columns) * a.frameWidth + fx, r = Math.floor(f / a.columns) * a.frameHeight + fy;
+        try { if (hc[i].getImageData((c * HALF) | 0, (r * HALF) | 0, 1, 1).data[3] > 40) return i; } catch (e) { hc[i] = null; }
+      } else {                                                                    // pixels unreadable (e.g. opened from a file): a box that grows with the turn
+        const t = clamp(G[i].p, 0, 1), w = a.widths.profile + (a.widths.front - a.widths.profile) * t, c = a.centers.profile + (a.centers.front - a.centers.profile) * t;
+        const score = Math.abs(fx - a.pivot.x - c) / (w * .5) - .6 * t;             // best centred wins; a turned jacket wins its overlap
+        if (score < 1 && fy > a.pivot.y && fy < a.pivot.y + a.garmentHeight * .97 && score < bestScore) { best = i; bestScore = score; }
+      }
+    }
+    return best;
+  }
+  function onFrame(X, Y){                                                         // the empty rail itself (posts, bar, base)
+    const fr = api && api.frame;
+    if (!fr || !fr.complete || !fr.naturalWidth) return false;
+    if (frameCtx === null) {
+      try { const c = document.createElement("canvas"); c.width = R.layer.w; c.height = R.layer.h;
+            frameCtx = c.getContext("2d", { willReadFrequently: true }); frameCtx.drawImage(fr, 0, 0); frameCtx.getImageData(0, 0, 1, 1); }
+      catch (e) { frameCtx = false; }
+    }
+    if (!frameCtx) return X > 0 && X < R.layer.w && Y > 30 && Y < R.layer.h - 6;
+    try { return frameCtx.getImageData(X | 0, Y | 0, 1, 1).data[3] > 28; } catch (e) { frameCtx = false; return false; }
+  }
+
+  return {
+    at,
+    hit: (lx, ly) => ready ? (at(lx * scale, ly * scale) >= 0 || onFrame(lx * scale, ly * scale)) : null,   // null = not drawn live yet: the engine uses the still picture
+    pin(i){ pinned = i === pinned ? -1 : i; if (api) api.kick(); },              // touch has no hover: a tap holds a jacket turned
+    unpin(){ if (pinned !== -1) { pinned = -1; if (api) api.kick(); } },
+    hovered: () => hover,                                                                                                   // for tests
+    state: () => G.map((o, i) => ({ p: o.p, x: o.x, frame: frameOf(i), hook: hooks[i] })),                                // for tests
+    aim(lx, ly, rig){                                                             // called with the pointer in sprite px, or -1 when it is off the rail
+      const i = lx >= 0 ? at(lx * scale, ly * scale) : -1;
+      if (i === hover) return;
+      if (i >= 0 && front) rig.v[i] += lx * scale < hx(i) ? -.35 : .35;           // the sway gives a small nudge, as it always has
+      hover = i; if (api) api.kick();
+    },
+    step(f, isFront){                                                             // once per frame from the sway rig; true while anything is still moving
+      front = isFront;
+      if (!ready) return false;
+      const dt = Math.min(.05, f / 60), want = i => (front && (i === hover || i === pinned)) ? 1 : 0;
+      for (let n = 0; n < 2; n++) {                                               // two sub-steps keep the springs stable on a slow frame
+        const h = dt / 2;
+        G.forEach((o, i) => spring(o, "p", "vp", want(i), M.turn.k, M.turn.zeta, h));
+        G.forEach((o, i) => {
+          let t = 0;
+          G.forEach((q, j) => { if (j !== i) t += clamp(q.p, 0, 1) * (M.push[Math.min(Math.abs(i - j), M.push.length - 1)] || 0) * Math.sign(i - j); });
+          o.tx = t; spring(o, "x", "vx", t, M.spread.k, M.spread.zeta, h);
+        });
+      }
+      let moving = false;
+      G.forEach((o, i) => { hooks[i] = hx(i);
+        if (Math.abs(o.p - want(i)) > .002 || Math.abs(o.vp) > .01 || Math.abs(o.x - o.tx) > .05 || Math.abs(o.vx) > .05) moving = true; });
+      if (moving || dirty) { draw(); dirty = false; }
+      return moving;
+    },
+    attach(a){                                                                    // a = { kick, ready, frame }: the engine's loop, its "I'm ready" callback and the empty rail
+      api = a;
+      const done = () => { if (++loaded < N) return; ready = true; dirty = true; draw(); a.ready(); a.kick(); };
+      if (!N) { a.ready(); return; }
+      P.forEach((p, i) => {
+        const im = new Image();
+        im.onload = () => {
+          img[i] = im;
+          try { const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * HALF); c.height = Math.round(im.naturalHeight * HALF);
+                const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height); x.getImageData(0, 0, 1, 1); hc[i] = x; }
+          catch (e) { hc[i] = null; }
+          done(); };
+        im.onerror = () => { img[i] = im; hc[i] = null; done(); };
+        im.src = p.anim.atlas;
+      });
+    },
+  };
+}
+
+/* =====================================================================
+   RAIL VIEWER — click a product on the rail while it is in front to see it from the front, back and side.
+   Everything shown comes from RAIL_PRODUCTS (assets/rail/products.js); nothing about a product is typed in here.
+   ===================================================================== */
+function createRailViewer(stage, R, spriteScale, X){          // X = { pick(x, y) -> product index at that spot of the rail, onClose(), onHide() }
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const P = R.products, ARROW = d => `<svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="1.1"><path d="${d}"/></svg>`;
+
+  const hint = document.createElement("p"); hint.className = "rv-hint"; hint.hidden = true; hint.textContent = "Select a product to see every side";
+  const panel = document.createElement("aside"); panel.className = "rv"; panel.hidden = true;
+  panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Product views");
+  panel.innerHTML = `
+    <div class="rv-head"><h2 class="rv-name"></h2><button class="rv-close" type="button">Close</button></div>
+    <p class="rv-text"></p>
+    <div class="rv-pic"><img alt="" draggable="false"></div>
+    <div class="rv-foot">
+      <div class="rv-views" role="tablist" aria-label="View"></div>
+      <div class="rv-arrows">
+        <button class="ctl prev" type="button" aria-label="Previous product">${ARROW("M23 8H1M8 1 1 8l7 7")}</button>
+        <button class="ctl next" type="button" aria-label="Next product">${ARROW("M1 8h22M16 1l7 7-7 7")}</button>
+      </div>
+    </div>`;
+  stage.append(hint, panel);
+  const $ = s => panel.querySelector(s), img = $(".rv-pic img"), pic = $(".rv-pic"), tabs = $(".rv-views");
+  let cur = -1, view = "front", seen = false, onRail = false, swap = 0;
+
+  function show(v){
+    const p = P[cur], keys = Object.keys(p.views);
+    view = p.views[v] ? v : keys[0];
+    [...tabs.children].forEach(b => b.setAttribute("aria-selected", b.dataset.v === view));
+    const src = p.views[view];
+    if (img.getAttribute("src") === src) return;
+    clearTimeout(swap); img.classList.add("is-loading");
+    swap = setTimeout(() => { img.src = src; img.alt = `${p.name}, ${view}`; }, reduce ? 0 : 120);
+  }
+  img.addEventListener("load", () => img.classList.remove("is-loading"));
+  img.addEventListener("error", () => img.classList.remove("is-loading"));
+
+  function open(i){
+    cur = ((i % P.length) + P.length) % P.length;
+    const p = P[cur];
+    $(".rv-name").textContent = p.name; $(".rv-text").textContent = p.blurb || "";
+    tabs.innerHTML = Object.keys(p.views).map(v => `<button type="button" role="tab" data-v="${esc(v)}">${esc(v.charAt(0).toUpperCase() + v.slice(1))}</button>`).join("");
+    [...tabs.children].forEach(b => b.addEventListener("click", () => show(b.dataset.v)));
+    Object.values(p.views).forEach(u => { new Image().src = u; });              // warm the other views
+    const was = panel.hidden; panel.hidden = false; hint.hidden = true; seen = true;
+    img.removeAttribute("src"); show(view);
+    if (was) $(".rv-close").focus({ preventScroll: true });
+  }
+  function close(refocus){
+    if (panel.hidden) return;
+    panel.hidden = true; cur = -1; hint.hidden = !onRail || seen;
+    if (X.onHide) X.onHide();
+    if (refocus && X.onClose) X.onClose();
+  }
+
+  $(".rv-close").addEventListener("click", () => close(true));
+  $(".prev").addEventListener("click", () => open(cur - 1));
+  $(".next").addEventListener("click", () => open(cur + 1));
+  document.addEventListener("keydown", e => {                                    // capture: while the viewer is open, arrows browse products
+    if (panel.hidden) return;
+    if (e.key === "Escape") { close(true); return; }
+    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && stage.getBoundingClientRect().bottom > innerHeight * .5) {
+      e.stopPropagation(); open(cur + (e.key === "ArrowRight" ? 1 : -1)); }
+  }, true);
+
+  return {
+    /* a click landed on the rail while it is in front: st.lx / st.ly are sprite px, the hit map is in file px */
+    hit(st){ if (st.id !== "rail") return -1; const i = X.pick(st.lx * spriteScale, st.ly * spriteScale); if (i >= 0) open(i); return i; },
+    /* the display in front changed */
+    sync(id){ onRail = id === "rail"; if (!onRail) close(false); hint.hidden = !onRail || seen || !panel.hidden; },
+  };
+}
+
+/* =====================================================================
+   APP
+   ===================================================================== */
+(() => {
+  const $  = (s, r = document) => r.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  const OBJECTS = SHOWROOM.objects, N = OBJECTS.length;
+  let active = 1, swipeAt = 0;   // opening state = Dummy 1 in front (Case 2.1)
+  let railView = null;           // product viewer for the rail, set up below
+
+  /* ---- build the showroom ---- */
+  const track = $("#track");
+  const showroom = createShowroom(track, { onPick: id => go(OBJECTS.findIndex(o => o.id === id)), swipeAt: () => swipeAt,
+                                           onHit: (st, e) => { if (!railView) return; const i = railView.hit(st);
+                                             if (i >= 0 && RAIL_RACK && e && e.pointerType && e.pointerType !== "mouse") RAIL_RACK.pin(i); } });
+  window.showroom = showroom;
+  if (RAIL) railView = createRailViewer($("#stage"), RAIL, OBJECTS.find(o => o.id === "rail").sway.scale, {
+    pick: (x, y) => RAIL_RACK.at(x, y), onHide: () => RAIL_RACK.unpin(), onClose: () => showroom.objects.rail.d.focus({ preventScroll: true }) });
+  window.railRack = RAIL_RACK;
+
+  /* ---- navigation ---- */
+  function go(i, first){
+    active = ((i % N) + N) % N;
+    showroom.select(OBJECTS[active].id, null, first);
+    $("#live").textContent = `${active + 1} of ${N}: ${OBJECTS[active].name}`;
+    if (railView) railView.sync(OBJECTS[active].id);
+  }
+  const next = () => go(active + 1);
+  const prev = () => go(active - 1);
+
+  /* keyboard + swipe */
+  document.addEventListener("keydown", e => {
+    if ($("#stage").getBoundingClientRect().bottom < innerHeight * .5) return;   // hero arrows only while the hero is on screen
+    if (e.key === "ArrowRight") next();
+    if (e.key === "ArrowLeft")  prev();
+  });
+  let sx = null;
+  track.addEventListener("pointerdown", e => { sx = e.clientX; });
+  addEventListener("pointerup", e => {
+    if (sx === null) return;
+    const dx = e.clientX - sx; sx = null;
+    if (Math.abs(dx) > 50) { swipeAt = Date.now(); go(active + (dx < 0 ? 1 : -1)); }
+  });
+  addEventListener("pointercancel", () => { sx = null; });
+
+  /* go */
+  go(1, true);
+})();
+</script>
+</body>
+</html>

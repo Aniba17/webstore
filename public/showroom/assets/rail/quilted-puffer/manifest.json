@@ -1,0 +1,35 @@
+{
+  "id": "quilted-puffer",
+  "name": "Quilted Puffer",
+  "blurb": "Lightweight navy puffer with a stand collar and horizontal quilting.",
+  "source": "procedural-fallback",
+  "direction": "profile-to-front",
+  "facing": "left",
+  "frameCount": 30,
+  "columns": 6,
+  "rows": 5,
+  "frameWidth": 300,
+  "frameHeight": 290,
+  "scale": 1.25,
+  "pivot": {
+    "x": 150,
+    "y": 12
+  },
+  "garmentHeight": 256,
+  "bodyHeight": 245,
+  "widths": {
+    "profile": 87,
+    "front": 199
+  },
+  "centers": {
+    "profile": 0.0,
+    "front": 0.0
+  },
+  "images": {
+    "atlas": "atlas.webp",
+    "profile": "profile.webp",
+    "front": "front.webp",
+    "back": "back.webp"
+  },
+  "note": "frames 1-28 are COMPUTED from the real profile and front photos (elliptical-section turn), not generated; frames 0 and 29 are the photos themselves"
+}

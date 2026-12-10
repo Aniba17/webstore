@@ -1,0 +1,128 @@
+/* =========================================================================
+   Jajopore CTA system  (shared by index.html and catalogue.html)
+
+   Rules the research points to, and how they are applied here:
+   - One filled primary action per view: "Request a quote".
+   - Secondary actions are outlined; tertiary actions are quiet text links.
+   - Pill shape, 48 px targets (44 px compact), 200 ms transitions, visible focus ring.
+   - Crimson #970001 with white text on light surfaces; coral #FF4D4D with dark text on dark surfaces.
+   - Mobile: a sticky "Request a quote" + WhatsApp bar that appears after the first screen.
+   ========================================================================= */
+
+:root{
+  --jc-red:#970001;
+  --jc-red-d:#6B0000;
+  --jc-hot:#FF4D4D;
+  --jc-hot-l:#FF7070;
+  --jc-ink:#111111;
+  --jc-ease:cubic-bezier(.2,.7,.2,1);
+}
+
+/* ---------- buttons ---------- */
+.jcta{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  min-height:48px;padding:0 28px;border:1.5px solid transparent;border-radius:999px;
+  font:600 15px/1.1 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;letter-spacing:.005em;
+  text-decoration:none;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:background-color .2s var(--jc-ease),color .2s var(--jc-ease),border-color .2s var(--jc-ease),
+             box-shadow .2s var(--jc-ease),transform .2s var(--jc-ease),filter .2s var(--jc-ease);
+}
+.jcta svg{flex:none;width:18px;height:18px}
+.jcta .ar{transition:transform .2s var(--jc-ease)}
+.jcta:hover .ar,.jcta:focus-visible .ar{transform:translateX(4px)}
+.jcta:active{transform:translateY(1px)}
+.jcta:focus-visible{outline:3px solid var(--jc-red);outline-offset:3px}
+.jcta[disabled],.jcta[aria-busy="true"]{opacity:.62;cursor:progress;pointer-events:none}
+.jcta--sm{min-height:44px;padding:0 22px}
+.jcta--block{width:100%}
+.jcta--icon{width:48px;padding:0}
+.jcta--icon.jcta--sm{width:44px}
+.jcta--icon svg{width:22px;height:22px}
+
+/* primary: crimson on light surfaces (adapts to the home page's own dark theme through --btn / --btnt) */
+.jcta--pri{background:var(--btn,var(--jc-red));color:var(--btnt,#fff);border-color:var(--btn,var(--jc-red))}
+.jcta--pri:hover{filter:brightness(.86);box-shadow:0 14px 28px -16px rgba(151,0,1,.8)}
+
+/* secondary: outlined */
+.jcta--sec{background:transparent;color:var(--fg,var(--ink,#111));border-color:var(--fg,var(--ink,#111))}
+.jcta--sec:hover{background:var(--fg,var(--ink,#111));color:var(--bg,var(--paper,#fff))}
+
+/* tertiary: quiet text link */
+.jcta--txt{min-height:44px;padding:0 4px;border:0;border-radius:6px;background:none;color:inherit;
+  text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+.jcta--txt:hover{color:var(--ac,var(--jc-red))}
+
+/* dark surfaces: coral with dark text, white outlines */
+.jcta--dark:focus-visible,.jcta--glass:focus-visible{outline-color:var(--jc-hot)}
+.jcta--dark.jcta--pri{background:var(--jc-hot);border-color:var(--jc-hot);color:var(--jc-ink)}
+.jcta--dark.jcta--pri:hover{filter:none;background:var(--jc-hot-l);border-color:var(--jc-hot-l);box-shadow:0 14px 28px -16px rgba(255,77,77,.8)}
+.jcta--dark.jcta--sec{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
+.jcta--dark.jcta--sec:hover{background:rgba(255,255,255,.1);border-color:#fff;color:#fff}
+.jcta--dark.jcta--txt{color:#fff}
+.jcta--dark.jcta--txt:hover{color:var(--jc-hot)}
+
+/* glass: sits over photography or 3D */
+.jcta--glass{background:rgba(17,17,17,.62);color:#fff;border-color:rgba(255,255,255,.22);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 14px 34px -16px rgba(0,0,0,.6)}
+.jcta--glass:hover{background:#fff;color:var(--jc-ink);border-color:#fff}
+
+/* ---------- home page header (appears as a small cluster over the shop walk-in, becomes a bar after it) ---------- */
+.jh{
+  position:fixed;inset:0 0 auto 0;z-index:40;display:flex;align-items:center;gap:28px;
+  padding:calc(env(safe-area-inset-top,0px) + 12px) clamp(14px,3vw,32px) 12px;
+  color:#fff;font:500 15px/1 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;pointer-events:none;
+  transition:background-color .3s var(--jc-ease),box-shadow .3s var(--jc-ease),transform .35s var(--jc-ease);
+}
+.jh>*{pointer-events:auto}
+.jh[data-state="bar"]{background:rgba(17,17,17,.92);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 1px 0 rgba(255,255,255,.08)}
+.jh-brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600;letter-spacing:.12em;font-size:14px;white-space:nowrap}
+.jh-brand i{font-style:normal;font-weight:400;color:#BDBDBD}
+.jh-mark{width:34px;height:34px;border-radius:50%;background:var(--jc-hot);color:var(--jc-ink);display:grid;place-items:center;font:600 20px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:0}
+.jh-nav{display:flex;gap:30px;margin:0 auto}
+.jh-nav a{color:#BDBDBD;text-decoration:none;padding:8px 0;border-bottom:1px solid transparent;transition:color .2s,border-color .2s}
+.jh-nav a:hover{color:#fff;border-color:var(--jc-hot)}
+.jh-brand,.jh-nav{transition:opacity .25s var(--jc-ease),visibility .25s}
+.jh[data-state="walk"] .jh-brand,.jh[data-state="walk"] .jh-nav{opacity:0;visibility:hidden}
+.jh-act{margin-left:auto;display:flex;align-items:center;gap:8px;padding:5px;border-radius:999px;transition:background-color .3s var(--jc-ease),box-shadow .3s var(--jc-ease)}
+.jh[data-state="walk"] .jh-act{background:rgba(17,17,17,.6);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 12px 30px -14px rgba(0,0,0,.55)}
+.jh a:focus-visible{outline:3px solid var(--jc-hot);outline-offset:3px}
+
+/* mid-size screens: keep the bar on one line by dropping the links first */
+@media (max-width:1000px){.jh-nav{display:none}}
+
+/* ---------- link out of the showroom (shown only once the camera is inside) ---------- */
+.walk-dock{
+  position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);z-index:4;
+  display:flex;justify-content:center;pointer-events:none;opacity:0;visibility:hidden;transform:translateY(10px);
+  transition:opacity .4s var(--jc-ease),transform .4s var(--jc-ease),visibility 0s linear .4s;
+}
+#walk.inside .walk-dock{opacity:1;visibility:visible;transform:none;transition-delay:.45s,.45s,0s}
+.walk-dock .jcta{pointer-events:auto}
+
+/* ---------- sticky mobile bar ---------- */
+.jbar{
+  position:fixed;left:0;right:0;bottom:0;z-index:35;display:none;gap:10px;
+  padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));
+  background:rgba(17,17,17,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  box-shadow:0 -1px 0 rgba(255,255,255,.1);
+  transform:translateY(110%);visibility:hidden;
+  transition:transform .3s var(--jc-ease),visibility 0s linear .3s;
+}
+.jbar .jcta--block{flex:1}
+.jbar .jcta:focus-visible{outline-color:var(--jc-hot)}
+@media (max-width:860px){
+  .jbar{display:flex}
+  html.jc-past:not(.jc-at-form):not(.jc-hold) .jbar{transform:none;visibility:visible;transition-delay:0s}
+  /* the header bar steps aside on phones: the bottom bar takes over */
+  .jh[data-state="bar"]{transform:translateY(-110%)}
+  .jh-brand,.jh-nav{display:none}
+  /* keep the toast above the bar */
+  html.jc-past:not(.jc-at-form):not(.jc-hold) .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+}
+
+/* ---------- motion preferences ---------- */
+@media (prefers-reduced-motion:reduce){
+  .jcta,.jcta .ar,.jh,.jh-act,.jh-brand,.jh-nav,.walk-dock,.jbar{transition-duration:.01ms!important;transition-delay:0s!important}
+  .jcta:hover .ar,.jcta:focus-visible .ar,.jcta:active{transform:none}
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0b">
+<title>My Kit — Jajopore Enterprises</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="/src/footer.css">
+<link rel="stylesheet" href="/src/checkout.css">
+</head>
+<body data-page="checkout">
+<main class="k">
+  <div class="k-h">
+    <span class="k-ln"></span><h1>MY KIT</h1><span class="k-ln"></span>
+  </div>
+  <a class="k-x" href="catalogue.html" aria-label="Close My Kit">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+  </a>
+
+  <div class="k-grid">
+    <!-- Left: kit hero -->
+    <section class="k-hero">
+      <div>
+        <h2>YOUR SPORTSWEAR KIT IS READY</h2>
+        <p>Review your items and request a quote.</p>
+      </div>
+      <div class="k-bag"><img src="checkout/kit-bag.png" alt="Jajopore kit bag holding black, grey and green sportswear"></div>
+      <div class="k-cnt">
+        <div class="k-ring"><span id="count">0</span><span>ITEMS</span></div>
+        <span>in your kit</span>
+      </div>
+    </section>
+
+    <!-- Middle: items -->
+    <section class="k-items" aria-label="Items in your kit">
+      <div id="has" hidden>
+        <div id="list"></div>
+        <div class="k-all">
+          <button type="button" class="ib" id="rmAll" data-cta="checkout">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+            REMOVE ALL
+          </button>
+        </div>
+      </div>
+      <div class="k-empty" id="empty" hidden>
+        <div class="k-empty-t">YOUR KIT IS EMPTY</div>
+        <p>Add products to start building your quote request.</p>
+        <a href="catalogue.html">BROWSE PRODUCTS</a>
+      </div>
+    </section>
+
+    <!-- Right: summary -->
+    <aside class="k-sum">
+      <h2>KIT SUMMARY</h2>
+      <div>
+        <div class="k-r"><span id="subL">Subtotal</span><b id="subT"></b></div>
+        <div class="k-r"><span>Estimated Delivery</span><span>7–10 Days</span></div>
+        <div class="k-r"><span>Shipping</span><span>Calculated at quote</span></div>
+      </div>
+      <p class="k-sent" id="sent" role="status" hidden>Thank you. Our team will reply with shipping and final pricing.</p>
+      <a class="cta" id="quote" href="#" target="_blank" rel="noopener" data-cta="checkout" data-ev="quote_click" data-label="Request a quote">
+        REQUEST A QUOTE
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
+      </a>
+      <a class="ghost" href="catalogue.html">CONTINUE SHOPPING</a>
+      <ul class="k-tr">
+        <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Premium Quality</li>
+        <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.2"/></svg>Custom Branding</li>
+        <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>Secure &amp; Easy Process</li>
+      </ul>
+    </aside>
+  </div>
+</main>
+<!--site-footer page="checkout"-->
+<script type="module" src="/src/cta.js"></script>
+<script type="module" src="/src/checkout.js"></script>
+</body>
+</html>

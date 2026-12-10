@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Collection — Jajopore Enterprises</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap">
+<link rel="stylesheet" href="/src/category.css">
+</head>
+<body>
+<header><div class="w"><a class="logo" href="index.html">Jajopore Enterprises</a>
+<nav><a href="index.html#collections">Collections</a><a href="index.html#about">Manufacturing</a><a href="index.html#process">Process</a><a class="btn" href="index.html#contact">Start a project</a></nav></div></header>
+<main class="pg">
+<div class="sheet">
+<nav class="bc" aria-label="Breadcrumb"><a href="index.html">Home</a><i>/</i><a href="index.html#range">Collections</a><i>/</i><b id="bc"></b></nav>
+<div class="hd"><p class="eye" id="eye"></p><h1 id="t"></h1><p class="sub" id="sub"></p><ul class="bd" id="bd"></ul></div>
+<div class="rail" id="rail"><div class="rl" id="rl" aria-label="Product types"></div></div>
+<div class="bar" role="search">
+<label class="sch"><span class="sr">Search products</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg><input id="q" type="search" placeholder="Search products" autocomplete="off"></label>
+<label class="sel"><span class="sr">Sort</span><select id="so"><option value="f">Sort: Featured</option><option value="a">Name A–Z</option><option value="z">Name Z–A</option><option value="m">MOQ: low to high</option></select></label>
+<label class="sel"><span class="sr">Gender</span><select id="ge"><option value="all">All genders</option><option value="men">Men</option><option value="women">Women</option></select></label>
+<label class="sel" id="cw"><span class="sr">Colour</span><select id="co"></select></label>
+<label class="sel" id="mw"><span class="sr">Minimum order</span><select id="mq"><option value="0">Any MOQ</option><option value="50">Up to 50 pcs</option><option value="100">Up to 100 pcs</option><option value="200">Up to 200 pcs</option></select></label>
+<button type="button" class="clr" id="clr" hidden>Clear filters</button>
+</div>
+<div id="secs"></div>
+</div>
+<section class="more"><div class="w"><p class="eye">Need something else?</p><h2>Custom made, from your brief</h2>
+<p class="sub">Tell us the product, quantity and timing. We reply on WhatsApp with minimum order, lead time and private-label options.</p>
+<a class="btn" href="index.html#contact">Start your project</a>
+<p class="eye" style="margin-top:52px">Other collections</p><div class="oc" id="oc"></div></div></section>
+</main>
+<footer><div class="w"><span>© <span id="yr"></span> Jajopore Enterprises · Sialkot, Pakistan</span><a href="index.html">Back to home</a></div></footer>
+<aside class="tray" id="tray" hidden aria-label="Compare products"><div class="th"><strong>Compare Products</strong><button type="button" id="tc">Clear</button></div><ul id="tl"></ul><a class="qb" id="tq" target="_blank" rel="noopener">Request quote for selected</a><p class="sr" id="live" aria-live="polite"></p></aside>
+<script type="module" src="/src/category.js"></script>
+</body>
+</html>

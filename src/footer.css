@@ -1,0 +1,43 @@
+/* Shared footer (markup comes from src/footer.js). Everything is scoped to .jf so it cannot leak into a page.
+   Colours match the site's dark footer; change them here, on .jf only. */
+.jf{--jf-bg:#111111;--jf-fg:#f2f2f2;--jf-mut:#bdbdbd;--jf-line:#2e2e2e;--jf-acc:#ff4d4d;
+  box-sizing:border-box;background:var(--jf-bg);color:var(--jf-mut);border-top:1px solid var(--jf-line);
+  font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;
+  padding:48px 20px calc(28px + env(safe-area-inset-bottom,0px))}
+.jf *,.jf *::before,.jf *::after{box-sizing:inherit}
+.jf-w{max-width:1200px;margin:0 auto}
+.jf ul{list-style:none;margin:0;padding:0}
+.jf h2{margin:0 0 14px;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--jf-fg)}
+.jf a{color:var(--jf-mut);text-decoration:none}
+.jf a:hover{color:var(--jf-fg);text-decoration:underline;text-underline-offset:4px}
+.jf a:focus-visible{outline:2px solid var(--jf-acc);outline-offset:3px;border-radius:2px}
+.jf a[aria-current="page"]{color:var(--jf-fg)}
+
+.jf-top{display:flex;flex-wrap:wrap;gap:40px 64px;justify-content:space-between}
+.jf-brand{flex:1 1 280px;max-width:380px}
+.jf-logo{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.12em;font-size:15px;color:var(--jf-fg)}
+.jf-mark{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--jf-acc);color:#111;font-weight:800;letter-spacing:0}
+.jf-brand>p{margin:12px 0 0}
+
+.jf-contact{margin-top:18px;display:grid;gap:8px}
+.jf-contact li{display:flex;gap:12px;align-items:baseline}
+.jf-k{flex:none;width:68px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#8a8a8a}
+.jf-contact a,.jf-contact span:not(.jf-k){color:var(--jf-mut)}
+
+.jf-cols{display:flex;flex-wrap:wrap;gap:32px 56px}
+.jf-col li{margin:0}
+.jf-col a{display:inline-flex;align-items:center;min-height:36px}
+
+.jf-certs{margin-top:36px;padding-top:28px;border-top:1px solid var(--jf-line)}
+.jf-certs ul{display:flex;flex-wrap:wrap;gap:12px 32px}
+.jf-certs li{display:flex;flex-direction:column}
+.jf-certs small{color:#8a8a8a;font-size:12px}
+
+.jf-bot{margin-top:36px;padding-top:20px;border-top:1px solid var(--jf-line);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;font-size:13px}
+.jf-sm{display:flex;flex-wrap:wrap;gap:4px 20px}
+
+@media (max-width:640px){
+  .jf{padding-top:36px}
+  .jf-top{gap:32px}
+  .jf-cols{gap:28px 40px}
+}
